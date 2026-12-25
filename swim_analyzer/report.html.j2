@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Swim report</title>
+<style>
+:root{--bg:#f3f7f8;--card:#fff;--ink:#10262e;--dim:#56707a;--line:#d5e0e4;--water:#0b7285;--bad:#c2362b;--ok:#2b8a57;--mid:#a86400}
+@media(prefers-color-scheme:dark){:root{--bg:#0b181d;--card:#12252c;--ink:#e6f0f3;--dim:#93adb7;--line:#25404a;--water:#4cc3d9;--bad:#ff8578;--ok:#69d39a;--mid:#f0b45a}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
+main{max-width:940px;margin:auto;padding:28px 16px 60px}h1{font-size:28px;margin:0 0 4px}h2{font-size:21px;margin:38px 0 12px}h3{margin:0;font-size:18px}
+p{margin:6px 0}.dim{color:var(--dim)}.top{display:flex;gap:24px;align-items:center;flex-wrap:wrap;margin-top:18px}
+.big{font-size:56px;font-weight:700;line-height:1;color:var(--water)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:18px;margin:14px 0}
+.head{display:flex;justify-content:space-between;gap:16px;align-items:baseline}.err{font-size:24px;font-weight:700;white-space:nowrap}
+.bad{color:var(--bad)}.ok{color:var(--ok)}.mid{color:var(--mid)}
+.pics{display:flex;gap:12px;flex-wrap:wrap;margin:12px 0}figure{margin:0;flex:1 1 280px}figure img{width:100%;border-radius:6px;display:block}figcaption{font-size:14px;color:var(--dim);margin-top:4px}
+.fix{border-top:1px solid var(--line);margin-top:12px;padding-top:10px}
+.wrap{overflow-x:auto}table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);white-space:nowrap}th{font-size:14px;color:var(--dim);font-weight:600}
+video{width:100%;border-radius:8px;background:#000}ul{padding-left:20px}
+</style></head><body><main>
+<h1>Freestyle report</h1>
+<p class="dim">{{ clips|map(attribute='view')|join(', ') }} view{% if reference %} · compared with {{ reference }}{% endif %}</p>
+{% if error is not none %}
+<div class="top"><div class="big">{{ '%.0f'|format(error) }}%</div>
+<div><strong>overall technique error</strong><p class="dim">0% means every measurement was inside its target range.
+100% means every one was at or past its limit. {{ measured }} things measured{% if missing %}, {{ missing|length }} could not be{% endif %}.</p></div></div>
+{% endif %}
+{% for w in warnings %}<p class="mid">{{ w }}</p>{% endfor %}
+
+{% if faults %}<h2>What to correct, most important first</h2>
+{% for f in faults %}<section class="card">
+<div class="head"><h3>{{ loop.index }}. {{ f.problem }}</h3><div class="err {{ f.tone }}">{{ f.error }}% error</div></div>
+<p class="dim">{{ f.name }}: yours {{ f.value }}, target {{ f.target }}{% if f.reference %}, reference swimmer {{ f.reference }}{% endif %}.
+Outside the target in {{ f.outside }} of {{ f.count }} measurements. {{ f.confidence|capitalize }} confidence, {{ f.view }} view.</p>
+<div class="pics">
+{% if f.picture %}<figure><img src="data:image/jpeg;base64,{{ f.picture }}" alt="You at {{ f.when }}"><figcaption>You at {{ f.when }}: {{ f.worst }}</figcaption></figure>{% endif %}
+{% if f.reference_picture %}<figure><img src="data:image/jpeg;base64,{{ f.reference_picture }}" alt="Reference swimmer"><figcaption>Reference: {{ f.reference_shown }}</figcaption></figure>{% endif %}
+</div>
+<p><strong>Seen at</strong> {{ f.times|join(', ') }}</p>
+<div class="fix"><p><strong>Do this:</strong> {{ f.fix }}</p><p class="dim">{{ f.why }}</p></div>
+</section>{% endfor %}
+{% elif error is not none %}<h2>Nothing significant to correct</h2><p>No fault showed up often enough, or far enough outside its target, to act on.</p>{% endif %}
+
+{% for c in clips %}<h2>{{ c.view|capitalize }} view</h2>
+{% if c.video %}<video controls preload="metadata" src="{{ c.video }}"></video>{% endif %}
+<p class="dim">{{ c.pulls }} arm pulls found. Swimmer tracked in {{ c.coverage }} of frames.</p>
+{% if c.rows %}<div class="wrap"><table><tr><th>Measurement</th><th>You</th><th>Left</th><th>Right</th><th>Target</th>{% if reference %}<th>Reference</th>{% endif %}<th>Error</th><th>Confidence</th></tr>
+{% for r in c.rows %}<tr><td>{{ r.name }}</td><td>{{ r.value }}</td><td>{{ r.left }}</td><td>{{ r.right }}</td><td>{{ r.target }}</td>{% if reference %}<td>{{ r.reference or '–' }}</td>{% endif %}<td class="{{ r.tone }}">{{ r.error }}%</td><td>{{ r.confidence }}</td></tr>{% endfor %}</table></div>{% endif %}
+{% endfor %}
+
+{% if missing %}<h2>Not measured</h2><p>{{ missing|join(', ') }}. The joints involved were hidden or the clip was too short.</p>{% endif %}
+<h2>How to read this</h2>
+<p class="dim">Angles come from a flat picture, so a camera that is not square to the swimmer shifts them.
+Ranges for elbow bend, body roll and stroke rate are set around published measurements of competitive swimmers;
+the others are coaching rules of thumb. Use changes between your own clips, filmed the same way, as the strongest signal.
+This is training feedback, not medical advice: stop and see a professional if a change causes shoulder pain.</p>
+</main></body></html>

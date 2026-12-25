@@ -1,0 +1,1 @@
+"""Freestyle swimming technique analyzer."""

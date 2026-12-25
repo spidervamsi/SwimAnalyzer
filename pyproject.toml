@@ -1,0 +1,31 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "swim-analyzer"
+version = "0.1.0"
+description = "Finds freestyle technique faults in ordinary swimming video"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+  "numpy", "scipy", "opencv-python", "ultralytics>=8.3",
+  "imageio-ffmpeg", "yt-dlp", "jinja2",
+]
+
+[project.optional-dependencies]
+ui = ["streamlit"]
+dev = ["pytest"]
+
+[project.scripts]
+swim-analyzer = "swim_analyzer.cli:main"
+
+[tool.setuptools]
+packages = ["swim_analyzer"]
+
+[tool.setuptools.package-data]
+swim_analyzer = ["*.j2"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
