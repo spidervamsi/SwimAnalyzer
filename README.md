@@ -76,16 +76,20 @@ The other ranges, and all the limits and weights, are coaching rules of thumb. A
 ## What it can get wrong
 
 - It measures flat angles in a picture, not true 3D ones.
+- The body tracker can lock on to the wrong limbs. A clip is **not scored** when the skeleton does not fit a swimmer's
+  body in more than a quarter of frames, the swimmer is found in under half of them, or no freestyle arm pull is seen.
+  These checks catch gross mistakes, not small ones, so look at the video with the skeleton before trusting a number.
 - Bubbles, splash and the far arm in a side view hide joints. The report marks confidence and lists what it could not measure.
 - Accuracy has been checked on simulated swimmers with known faults, plus one short real freestyle clip from the side.
-  The front, bottom and top views have only been checked in simulation.
+  On free stock clips the tracker mostly failed: a man swimming partly towards the camera, and a front view.
+  Both are now refused. The bottom and top views have only been checked in simulation.
 - From below or above, body roll is estimated from how narrow the shoulders look.
 - Backstroke filmed from the side is detected and not scored. Other strokes are not recognised.
 
 ## How it works
 
 `video.py` reads or downloads the clip → `pose.py` finds 17 body points per frame → `clean.py` removes
-slips and smooths → `metrics.py` measures → `rules.py` + `analyze.py` score → `render.py` + `report.py` present.
+slips and smooths → `trust.py` refuses bad tracking → `metrics.py` measures → `rules.py` + `analyze.py` score → `render.py` + `report.py` present.
 
 Two things make ordinary pose models work underwater: the color cast is removed, and each frame is turned so
 the swimmer's head points up, because the models learned from upright people.
