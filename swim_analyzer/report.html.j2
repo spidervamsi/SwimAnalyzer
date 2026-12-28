@@ -22,6 +22,7 @@ video{width:100%;border-radius:8px;background:#000}ul{padding-left:20px}
 <div class="top"><div class="big">{{ '%.0f'|format(error) }}%</div>
 <div><strong>overall technique error</strong><p class="dim">0% means every measurement was inside its target range.
 100% means every one was at or past its limit. {{ measured }} things measured{% if missing %}, {{ missing|length }} could not be{% endif %}.</p></div></div>
+{% else %}<div class="top"><div class="big">Not scored</div></div>
 {% endif %}
 {% for w in warnings %}<p class="mid">{{ w }}</p>{% endfor %}
 
@@ -46,7 +47,7 @@ Outside the target in {{ f.outside }} of {{ f.count }} measurements. {{ f.confid
 {% for r in c.rows %}<tr><td>{{ r.name }}</td><td>{{ r.value }}</td><td>{{ r.left }}</td><td>{{ r.right }}</td><td>{{ r.target }}</td>{% if reference %}<td>{{ r.reference or '–' }}</td>{% endif %}<td class="{{ r.tone }}">{{ r.error }}%</td><td>{{ r.confidence }}</td></tr>{% endfor %}</table></div>{% endif %}
 {% endfor %}
 
-{% if missing %}<h2>Not measured</h2><p>{{ missing|join(', ') }}. The joints involved were hidden or the clip was too short.</p>{% endif %}
+{% if missing and error is not none %}<h2>Not measured</h2><p>{{ missing|join(', ') }}. The joints involved were hidden or the clip was too short.</p>{% endif %}
 <h2>How to read this</h2>
 <p class="dim">Angles come from a flat picture, so a camera that is not square to the swimmer shifts them.
 Ranges for elbow bend, body roll and stroke rate are set around published measurements of competitive swimmers;

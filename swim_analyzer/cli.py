@@ -78,8 +78,7 @@ def main(argv=None):
         parser.exit(1, f"{problem}\n")
 
     error = overall_error(clips)
-    if error is not None:
-        print(f"\nOverall technique error: {error:.0f}%\n")
+    print("\nNot scored\n" if error is None else f"\nOverall technique error: {error:.0f}%\n")
     for n, (clip, f) in enumerate(corrections(clips), 1):
         print(f"{n}. {f.rule.low if f.too_low else f.rule.high}")
         print(f"   {f.rule.name}: {show(f, f.value)}, target {target(f)}, "

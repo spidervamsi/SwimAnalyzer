@@ -139,3 +139,62 @@ def test_backstroke_is_flagged():
     clip = result("side", flipped)
     assert any("on the back" in w for w in clip.warnings)
     assert overall_error([clip]) is None and not corrections([clip])
+
+
+def _slip(points, share, change):
+    """Spoil runs of frames, as a tracker does when it locks on to the wrong limbs."""
+    points = points.copy()
+    for start in range(0, len(points), 20):
+        run = slice(start, start + int(20 * share))
+        change(points, run)
+    return points
+
+
+def _legs_on_arms(points, run):
+    points[run, 13:17, :2] = points[run, 7:11, :2]
+
+
+def _shoulders_on_end(points, run):
+    middle = points[run, 5:7, :2].mean(1)
+    points[run, 5, :2], points[run, 6, :2] = middle + [0, 40], middle - [0, 40]
+
+
+@pytest.mark.parametrize("view,change", [
+    ("side", _legs_on_arms), ("bottom", _legs_on_arms), ("front", _shoulders_on_end)])
+def test_wrong_limbs_are_not_scored(view, change):
+    clip = result(view, _slip(make(view), 0.6, change))
+    assert not clip.scored and not clip.findings
+    assert overall_error([clip]) is None and not corrections([clip])
+    assert any("did not match" in w for w in clip.warnings)
+
+
+def test_short_slips_are_left_out_but_the_clip_is_scored():
+    clip = result("side", _slip(make("side"), 0.1, _legs_on_arms))
+    assert clip.scored and overall_error([clip]) < 10, values(clip)
+
+
+def test_swimmer_rarely_found_is_not_scored():
+    points = make("side")
+    points[100:] = np.nan
+    clip = result("side", points)
+    assert overall_error([clip]) is None and "only 33%" in clip.warnings[0]
+
+
+@pytest.mark.parametrize("faults", [
+    dict(knee=110, leg_drop=32), dict(tilt=30, head=50), dict(bend=165), dict(noise=3)])
+def test_bad_technique_is_not_mistaken_for_bad_tracking(faults):
+    assert result("side", **faults).scored
+
+
+def test_no_arm_pull_is_not_scored():
+    points = make("side")
+    points[:, 7:11] = points[:1, 7:11] - points[:1, 5:6] + points[:, 5:6]  # arms held still, as in a glide
+    points[..., 2] = 0.9
+    clip = result("side", points)
+    assert overall_error([clip]) is None and "No freestyle arm pull" in clip.warnings[0]
+
+
+def test_unscored_reference_is_not_compared():
+    mine = result("side")
+    add_reference([mine], result("side", _slip(make("side"), 0.6, _legs_on_arms)))
+    assert all(f.reference is None for f in mine.findings)

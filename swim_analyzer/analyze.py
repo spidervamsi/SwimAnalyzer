@@ -10,6 +10,7 @@ from .clean import clean
 from .metrics import Sample, face_up, measure
 from .pose import PoseTrack, track
 from .rules import RULES, VIEWS, Rule
+from .trust import problem, sound_frames
 
 MIN_SAMPLES = 2
 
@@ -83,11 +84,11 @@ class ClipResult:
     scored: bool = True
 
 
-def _confidence(track: PoseTrack, points: np.ndarray, rule: Rule, samples: list[Sample]) -> str:
+def _confidence(track: PoseTrack, points: np.ndarray, rule: Rule, samples: list[Sample], sound: float) -> str:
     seen = track.points[[s.frame for s in samples]][:, list(rule.joints), 2]
     clarity = float(np.nan_to_num(seen).mean())
     usable = float(np.isfinite(points[:, list(rule.joints), 0]).mean())
-    if len(samples) >= 5 and clarity > 0.7 and usable > 0.7:
+    if len(samples) >= 5 and clarity > 0.7 and usable > 0.7 and sound > 0.9:
         return "high"
     if len(samples) >= 3 and clarity > 0.5:
         return "medium"
@@ -102,18 +103,35 @@ def analyze_clip(path, view, start=0.0, end=None, speed=1.0, quality="balanced",
 
 
 def evaluate(tracked: PoseTrack, view: str) -> ClipResult:
-    points = clean(tracked.points, tracked.fps, view)
+    sound = sound_frames(tracked.points, tracked.fps, view)
+    seen = np.isfinite(tracked.points[:, 5, 0])
+    # Frames where the tracker slipped are left out, so a slip is never reported as a fault.
+    points = clean(np.where(sound[:, None, None], tracked.points, np.nan), tracked.fps, view)
+
+    def refuse(why):
+        # Show what the tracker really drew, so the reason can be seen in the video.
+        shown = clean(tracked.points, tracked.fps, view)
+        return ClipResult(view, tracked, shown, [], [], [RULES[k] for k in VIEWS[view]], [why], False)
+
+    if seen.sum() < 5:
+        return refuse("No swimmer could be followed in this clip. Film closer, with the whole body in frame.")
+    why = problem(tracked.points, sound)
+    if why:
+        return refuse(why)
     if np.isfinite(points[:, 5, 0]).sum() < 5:
-        return ClipResult(view, tracked, points, [], [], [RULES[k] for k in VIEWS[view]],
-                          ["No swimmer could be followed in this clip. Film closer, with the whole body in frame."])
+        return refuse("The swimmer could not be followed for long enough to measure anything.")
     measured, strokes = measure(points, tracked.fps, view)
+    if not strokes:
+        return refuse("No freestyle arm pull was found, so this clip was not scored. It may be another stroke, "
+                      "a glide or a turn, or the arms may be hidden.")
+    share = float((sound & seen).sum() / seen.sum())
     findings, missing = [], []
     for key in VIEWS[view]:
         samples = measured.get(key, [])
         if len(samples) < MIN_SAMPLES:
             missing.append(RULES[key])
         else:
-            findings.append(Finding(RULES[key], view, samples, _confidence(tracked, points, RULES[key], samples)))
+            findings.append(Finding(RULES[key], view, samples, _confidence(tracked, points, RULES[key], samples, share)))
     warnings = []
     on_back = view == "side" and face_up(points, tracked.fps)
     if on_back:
@@ -128,6 +146,8 @@ def evaluate(tracked: PoseTrack, view: str) -> ClipResult:
 
 def add_reference(clips: list[ClipResult], reference: ClipResult) -> None:
     """Attach the reference swimmer's values to the clip filmed from the same angle."""
+    if not reference.scored:
+        return
     theirs = {f.rule.key: f for f in reference.findings}
     for clip in clips:
         if clip.view != reference.view:
