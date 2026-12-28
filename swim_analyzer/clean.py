@@ -38,6 +38,26 @@ def fix_left_right(points: np.ndarray) -> np.ndarray:
     return points
 
 
+def orient(points: np.ndarray, view: str) -> np.ndarray:
+    """Name left and right from anatomy. Seen from the front, above or below, the tracker cannot
+    tell chest from back and flips the whole body between frames, but a freestyle swimmer is always
+    chest down, so their left is always on the same side of the picture."""
+    if view == "side":
+        return points
+    points = points.copy()
+    xy = points[..., :2]
+    if view == "front":
+        across = np.tile([1.0, 0.0], (len(points), 1))
+    else:
+        trunk = xy[:, SHOULDER].mean(1) - xy[:, HIP].mean(1)
+        across = np.stack([-trunk[:, 1], trunk[:, 0]], 1) * (-1 if view == "top" else 1)
+    for (left, right), pairs in ((SHOULDER, (SHOULDER, ELBOW, WRIST)), (HIP, (HIP, KNEE, ANKLE))):
+        wrong = ((xy[:, left] - xy[:, right]) * across).sum(1) < 0
+        for a, b in pairs:
+            points[np.ix_(wrong, [a, b])] = points[np.ix_(wrong, [b, a])]
+    return points
+
+
 def drop_impossible(points: np.ndarray, view: str) -> np.ndarray:
     """Discard limbs whose shape no swimmer could make, so tracking slips are not scored as faults."""
     if view not in ("side", "bottom", "top"):
@@ -90,7 +110,9 @@ def clean(points: np.ndarray, fps: float, view: str = "side") -> np.ndarray:
     """(frames, 17, 2) smoothed positions, NaN where the joint was not seen."""
     points = points.copy()
     points[points[..., 2] < MIN_CONFIDENCE] = np.nan
-    points = fix_left_right(drop_impossible(points, view))
+    points = drop_impossible(points, view)
+    if view == "side":  # the other views are named by anatomy, see orient()
+        points = fix_left_right(points)
     out = np.empty(points.shape[:2] + (2,))
     for joint in range(17):
         for axis in range(2):

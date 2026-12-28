@@ -40,7 +40,7 @@ swim-analyzer --side my_side.mp4 --reference "https://www.youtube.com/watch?v=..
     --ref-start 0:12 --ref-end 0:24 --ref-speed 0.25
 ```
 
-Open `results/report.html`. The folder also holds the video with the skeleton drawn on, and
+Open `results/report.html`. It plays the whole clip, plots each measurement over time and shows every arm pull. The folder also holds the video with the skeleton drawn on, and
 `report.json` with every number.
 
 `--quality best` follows the swimmer noticeably better in murky water and takes about three times as long.
@@ -82,7 +82,8 @@ The other ranges, and all the limits and weights, are coaching rules of thumb. A
 - Bubbles, splash and the far arm in a side view hide joints. The report marks confidence and lists what it could not measure.
 - Accuracy has been checked on simulated swimmers with known faults, plus one short real freestyle clip from the side.
   On free stock clips the tracker mostly failed: a man swimming partly towards the camera, and a front view.
-  Both are now refused. The bottom and top views have only been checked in simulation.
+  Both are now refused. One overhead clip of a whole freestyle swimmer was followed through all 7 arm pulls,
+  and its hand positions were checked by eye. The bottom view has only been checked in simulation.
 - From below or above, body roll is estimated from how narrow the shoulders look.
 - Backstroke filmed from the side is detected and not scored. Other strokes are not recognised.
 

@@ -1,4 +1,5 @@
 """Upload page. Start it with: streamlit run app.py"""
+import re
 import tempfile
 from pathlib import Path
 
@@ -66,5 +67,5 @@ if "result" in st.session_state:
     st.download_button("Download report", html, "swim-report.html", "text/html")
     for path in videos:
         st.video(path)
-    # The page cannot reach files on disk, so the videos are shown above instead.
-    st.iframe(html.replace("<video ", "<video hidden "), height=1400)
+    # The videos are already shown above.
+    st.iframe(re.sub(r"<video .*?</video>", "", html), height=1400)

@@ -65,8 +65,28 @@ def stills(clip: ClipResult, wanted: dict) -> dict:
     return out
 
 
+def _follow(clip: ClipResult) -> tuple[np.ndarray, int, int] | None:
+    """Top left corners and size of a window that travels with the swimmer, or None if they already fill the picture."""
+    points, track = clip.points, clip.track
+    seen = np.flatnonzero(np.isfinite(points[..., 0]).sum(1) >= 6)
+    if len(seen) < 5:
+        return None
+    lo, hi = np.nanmin(points[seen], 1), np.nanmax(points[seen], 1)
+    span = np.percentile(hi - lo, 95, axis=0) * 1.35
+    w = max(span[0], span[1] * 0.75, 320)
+    h = max(span[1], span[0] * 0.56, 240)
+    w, h = int(min(w, track.width)) // 2 * 2, int(min(h, track.height)) // 2 * 2
+    if w * h > 0.5 * track.width * track.height:
+        return None
+    n, half = np.arange(len(points)), max(1, int(track.fps / 2))
+    middle = np.stack([np.interp(n, seen, ((lo + hi) / 2)[:, k]) for k in (0, 1)], 1)
+    middle = np.stack([middle[max(0, i - half):i + half + 1].mean(0) for i in n])
+    corner = np.clip(middle - [w / 2, h / 2], 0, [track.width - w, track.height - h])
+    return corner.astype(int), w, h
+
+
 def annotate(clip: ClipResult, target: Path) -> None:
-    """Whole clip with the skeleton, and each fault named as it happens."""
+    """Whole clip with the skeleton, and each fault named as it happens. Zooms in on a small swimmer."""
     track, fps = clip.track, clip.track.fps
     hold = int(fps * 0.35)
     events: dict[int, list] = {}
@@ -77,8 +97,10 @@ def annotate(clip: ClipResult, target: Path) -> None:
             if finding.rule.error(s.value) >= 10:
                 for f in range(s.frame - hold // 2, s.frame + hold):
                     events.setdefault(f, []).append((finding.rule, s))
-    scale = min(1.0, 1280 / track.width)
-    size = int(track.width * scale), int(track.height * scale)
+    follow = _follow(clip)
+    corners, wide, high = follow or (np.zeros((len(track.index), 2), int), track.width, track.height)
+    scale = min(1.0, 1280 / wide, 960 / high)
+    size = int(wide * scale) // 2 * 2, int(high * scale) // 2 * 2
     shown = 1 / float(np.median(np.diff(track.clip_times))) if len(track.clip_times) > 1 else 30
     writer = video.Writer(target, shown, *size)
     row = {int(i): n for n, i in enumerate(track.index)}
@@ -89,8 +111,9 @@ def annotate(clip: ClipResult, target: Path) -> None:
                 break
             active = {r.key: (r, s) for r, s in events.get(n, [])}
             bad = {j for r, _ in active.values() for j in r.joints}
-            small = cv2.resize(image, size)
-            draw(small, clip.points[n] * scale, bad)
+            x, y = corners[n]
+            small = cv2.resize(image[y:y + high, x:x + wide], size, interpolation=cv2.INTER_AREA)
+            draw(small, (clip.points[n] - corners[n]) * scale, bad)
             pulls = sum(f <= n for f, _ in clip.strokes)
             label(small, f"{track.clip_times[n]:.1f}s   pulls: {pulls}")
             for k, (rule, s) in enumerate(active.values()):

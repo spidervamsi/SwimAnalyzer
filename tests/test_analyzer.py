@@ -6,6 +6,7 @@ import pytest
 from swim_analyzer.analyze import add_reference, corrections, evaluate, overall_error
 from swim_analyzer.clean import clean
 from swim_analyzer.pose import PoseTrack, unrotate
+from swim_analyzer.report import timeline
 from swim_analyzer.rules import RULES, VIEWS
 from tests.swimmer import make
 
@@ -198,3 +199,33 @@ def test_unscored_reference_is_not_compared():
     mine = result("side")
     add_reference([mine], result("side", _slip(make("side"), 0.6, _legs_on_arms)))
     assert all(f.reference is None for f in mine.findings)
+
+
+@pytest.mark.parametrize("view", ["front", "bottom", "top"])
+def test_body_flips_do_not_mix_up_the_arms(view):
+    """Seen from these views the tracker takes back for chest and swaps every left and right label."""
+    points = make(view, hand=1.0)
+    flipped = points.copy()
+    rng = np.random.default_rng(3)
+    for t in np.flatnonzero(rng.random(len(points)) < 0.4):
+        flipped[t] = flipped[t][[0, 2, 1, 4, 3, 6, 5, 8, 7, 10, 9, 12, 11, 14, 13, 16, 15]]
+    clean_values, found = values(result(view, points)), values(result(view, flipped))
+    for key in clean_values:
+        assert found[key] == pytest.approx(clean_values[key], abs=0.01), key
+
+
+def test_timeline_covers_every_measurement_in_the_clip():
+    clip = result("side", bend=150)
+    finding = next(f for f in clip.findings if f.rule.key == "elbow_pull")
+    line = timeline(clip, finding)
+    assert len(line["dots"]) == len(finding.samples) and all(d["out"] for d in line["dots"])
+    xs = [d["x"] for d in line["dots"]]
+    assert min(xs) < 200 and max(xs) > 480 and all(46 <= x <= 626 for x in xs)
+
+
+def test_fault_on_one_arm_is_not_hidden_by_the_other():
+    points, wrong = make("bottom", hand=1.0), make("bottom", hand=0.0)
+    points[:, 9] = wrong[:, 9]  # only the left hand reaches to the center line
+    found = [f for _, f in corrections([result("bottom", points)]) if f.rule.key == "crossover"]
+    assert found and found[0].too_low and found[0].side in ("", "left")
+    assert all(s.side == "left" for s in found[0].samples if found[0].rule.error(s.value) > 0)
