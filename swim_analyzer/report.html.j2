@@ -14,7 +14,11 @@ p{margin:6px 0}.dim{color:var(--dim)}.top{display:flex;gap:24px;align-items:cent
 .pics{display:flex;gap:12px;flex-wrap:wrap;margin:12px 0}figure{margin:0;flex:1 1 280px}figure img{width:100%;border-radius:6px;display:block}figcaption{font-size:14px;color:var(--dim);margin-top:4px}
 .fix{border-top:1px solid var(--line);margin-top:12px;padding-top:10px}
 .wrap{overflow-x:auto}table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);white-space:nowrap}th{font-size:14px;color:var(--dim);font-weight:600}
-video{width:100%;border-radius:8px;background:#000}ul{padding-left:20px}
+video{width:100%;max-height:80vh;border-radius:8px;background:#000}ul{padding-left:20px}
+.strip{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:14px}
+.lines{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,400px),1fr));gap:18px 24px}.lines svg{width:100%;height:auto;display:block}.lines text{font:12px system-ui,sans-serif;fill:var(--dim)}
+.band{fill:var(--ok);opacity:.14}.axis{stroke:var(--line)}.in{fill:var(--ok);stroke:var(--card);stroke-width:2}.out{fill:var(--card);stroke:var(--bad);stroke-width:3}
+.key{display:inline-block;width:11px;height:11px;border-radius:50%;margin:0 5px 0 12px;vertical-align:-1px}.key.i{background:var(--ok)}.key.o{border:3px solid var(--bad)}
 </style></head><body><main>
 <h1>Freestyle report</h1>
 <p class="dim">{{ clips|map(attribute='view')|join(', ') }} view{% if reference %} · compared with {{ reference }}{% endif %}</p>
@@ -42,9 +46,22 @@ Outside the target in {{ f.outside }} of {{ f.count }} measurements. {{ f.confid
 
 {% for c in clips %}<h2>{{ c.view|capitalize }} view</h2>
 {% if c.video %}<video controls preload="metadata" src="{{ c.video }}"></video>{% endif %}
-<p class="dim">{{ c.pulls }} arm pulls found. Swimmer tracked in {{ c.coverage }} of frames.</p>
+<p class="dim">{{ c.pulls }} arm pulls found. Swimmer tracked in {{ c.coverage }} of frames, from {{ c.begin }} to {{ c.end }}.</p>
 {% if c.rows %}<div class="wrap"><table><tr><th>Measurement</th><th>You</th><th>Left</th><th>Right</th><th>Target</th>{% if reference %}<th>Reference</th>{% endif %}<th>Error</th><th>Confidence</th></tr>
 {% for r in c.rows %}<tr><td>{{ r.name }}</td><td>{{ r.value }}</td><td>{{ r.left }}</td><td>{{ r.right }}</td><td>{{ r.target }}</td>{% if reference %}<td>{{ r.reference or '–' }}</td>{% endif %}<td class="{{ r.tone }}">{{ r.error }}%</td><td>{{ r.confidence }}</td></tr>{% endfor %}</table></div>{% endif %}
+{% if c.timelines %}<h2>Through the whole video</h2>
+<p class="dim">Each dot is one measurement at that moment. The shaded band is the target. L and R are the left and right side.<br>
+<span class="key i" style="margin-left:0"></span>inside the target<span class="key o"></span>outside it</p>
+<div class="lines">{% for t in c.timelines %}<figure><strong>{{ t.name }}</strong> <span class="dim">target {{ t.target }}</span>
+<svg viewBox="0 0 640 120" role="img" aria-label="{{ t.name }} through the clip: {{ t.dots|map(attribute='text')|join('; ') }}">
+<rect class="band" x="46" width="580" y="{{ t.band[0] }}" height="{{ t.band[1] }}"/><line class="axis" x1="46" x2="626" y1="98" y2="98"/>
+{% for y, text in t.marks %}<text x="40" y="{{ y + 4 }}" text-anchor="end">{{ text }}</text>{% endfor %}
+{% for x, text in t.ticks %}<text x="{{ x }}" y="115" text-anchor="middle">{{ text }}</text>{% endfor %}
+{% for d in t.dots %}<g><title>{{ d.text }}</title><circle cx="{{ d.x }}" cy="{{ d.y }}" r="14" fill="transparent"/><circle class="{{ 'out' if d.out else 'in' }}" cx="{{ d.x }}" cy="{{ d.y }}" r="5.5"/>{% if d.side %}<text x="{{ d.x + 10 }}" y="{{ d.y + 4 }}">{{ d.side }}</text>{% endif %}</g>{% endfor %}
+</svg></figure>{% endfor %}</div>{% endif %}
+{% if c.strokes %}<h2>Every arm pull</h2><div class="strip">
+{% for p in c.strokes %}<figure>{% if p.picture %}<img src="data:image/jpeg;base64,{{ p.picture }}" alt="{{ p.side }} arm pull at {{ p.when }}">{% endif %}
+<figcaption><strong>{{ loop.index }}. {{ p.side|capitalize }} arm, {{ p.when }}</strong>{% for v in p['values'] %}<br>{{ v.name }}: <span class="{{ 'bad' if v.out else '' }}">{{ v.value }}{{ ', outside target' if v.out else '' }}</span>{% endfor %}</figcaption></figure>{% endfor %}</div>{% endif %}
 {% endfor %}
 
 {% if missing and error is not none %}<h2>Not measured</h2><p>{{ missing|join(', ') }}. The joints involved were hidden or the clip was too short.</p>{% endif %}

@@ -1,12 +1,12 @@
 """Runs a clip through tracking, measurement and scoring."""
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 import numpy as np
 
-from .clean import clean
+from .clean import clean, orient
 from .metrics import Sample, face_up, measure
 from .pose import PoseTrack, track
 from .rules import RULES, VIEWS, Rule
@@ -23,6 +23,7 @@ class Finding:
     confidence: str
     reference: float | None = None
     reference_sample: Sample | None = None
+    side: str = ""  # set when the fault is on one arm or leg only
 
     @property
     def value(self) -> float:
@@ -103,6 +104,7 @@ def analyze_clip(path, view, start=0.0, end=None, speed=1.0, quality="balanced",
 
 
 def evaluate(tracked: PoseTrack, view: str) -> ClipResult:
+    tracked = replace(tracked, points=orient(tracked.points, view))
     sound = sound_frames(tracked.points, tracked.fps, view)
     seen = np.isfinite(tracked.points[:, 5, 0])
     # Frames where the tracker slipped are left out, so a slip is never reported as a fault.
@@ -171,6 +173,15 @@ def overall_error(clips: list[ClipResult]) -> float | None:
 
 def corrections(clips: list[ClipResult], threshold: float = 10.0) -> list[tuple[ClipResult, Finding]]:
     """Faults worth acting on, most important first."""
-    faults = [(c, f) for c in clips if c.scored for f in c.findings
-              if f.error >= threshold and f.consistent]
+    faults = []
+    for c in clips:
+        for f in c.findings if c.scored else []:
+            if f.error >= threshold and f.consistent:
+                faults.append((c, f))
+                continue
+            # A fault on one arm can be hidden by the other arm being fine.
+            for side in ("left", "right"):
+                own = replace(f, side=side, samples=[s for s in f.samples if s.side == side])
+                if len(own.samples) >= 3 and own.error >= threshold and own.fault_rate > 0.6 and own.consistent:
+                    faults.append((c, own))
     return sorted(faults, key=lambda cf: -cf[1].error * cf[1].weight)

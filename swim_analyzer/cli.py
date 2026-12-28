@@ -8,7 +8,7 @@ from pathlib import Path
 from . import video
 from .analyze import add_reference, analyze_clip, corrections, overall_error
 from .pose import MODELS
-from .report import show, target, write
+from .report import headline, show, target, write
 from .rules import VIEWS
 
 CACHE = Path(".cache")
@@ -80,7 +80,7 @@ def main(argv=None):
     error = overall_error(clips)
     print("\nNot scored\n" if error is None else f"\nOverall technique error: {error:.0f}%\n")
     for n, (clip, f) in enumerate(corrections(clips), 1):
-        print(f"{n}. {f.rule.low if f.too_low else f.rule.high}")
+        print(f"{n}. {headline(f)}")
         print(f"   {f.rule.name}: {show(f, f.value)}, target {target(f)}, "
               f"outside it {f.fault_rate:.0%} of the time. Error {f.error:.0f}% "
               f"({clip.view} view, {f.confidence} confidence)")

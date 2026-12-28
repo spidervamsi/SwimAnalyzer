@@ -11,6 +11,9 @@ from . import render
 from .analyze import ClipResult, Finding, corrections, overall_error
 
 
+EMBED_LIMIT = 40_000_000  # bytes of video to carry inside the page
+
+
 def show(finding: Finding, value: float | None) -> str:
     if value is None:
         return "–"
@@ -25,6 +28,11 @@ def target(finding: Finding) -> str:
     return f"{lo:.{d}f} to {hi:.{d}f}{unit}"
 
 
+def headline(finding: Finding) -> str:
+    text = finding.rule.low if finding.too_low else finding.rule.high
+    return f"{finding.side.capitalize()} side: {text[0].lower()}{text[1:]}" if finding.side else text
+
+
 def tone(error: float) -> str:
     return "ok" if error < 10 else "mid" if error < 40 else "bad"
 
@@ -36,6 +44,49 @@ def clock(clip: ClipResult, frame: int) -> str:
 
 def _picture(data):
     return base64.b64encode(data).decode() if data else None
+
+
+def timeline(clip: ClipResult, finding: Finding) -> dict:
+    """One measurement through the whole clip, as positions in a 640 x 120 drawing."""
+    left, right, top, bottom = 46, 626, 12, 96
+    begin, end = float(clip.track.clip_times[0]), float(clip.track.clip_times[-1])
+    values, (lo, hi) = [s.value for s in finding.samples], finding.rule.target
+    low, high = min(*values, lo), max(*values, hi)
+    margin = (high - low) * 0.1 or 1
+    low, high = low - margin, high + margin
+
+    def x(time):
+        return round(left + (right - left) * (time - begin) / max(end - begin, 0.1), 1)
+
+    def y(value):
+        return round(bottom - (bottom - top) * (value - low) / (high - low), 1)
+
+    step = next(s for s in (1, 2, 5, 10, 30, 60, 300, 1e9) if (end - begin) / s <= 9)
+    ticks = [step * k for k in range(int(begin // step), int(end // step) + 1) if step * k >= begin]
+    d = finding.rule.decimals
+    return dict(
+        name=finding.rule.name, unit=finding.rule.unit, target=target(finding),
+        band=(y(hi), round(y(lo) - y(hi), 1)), marks=[(y(hi), f"{hi:.{d}f}"), (y(lo), f"{lo:.{d}f}")],
+        ticks=[(x(t), f"{int(t // 60)}:{int(t % 60):02d}") for t in ticks],
+        dots=[dict(x=x(float(clip.track.clip_times[s.frame])), y=y(s.value), out=finding.rule.error(s.value) > 0,
+                   side=s.side[:1].upper(), text=f"{clock(clip, s.frame)} {s.side} {show(finding, s.value)}".replace("  ", " "))
+              for s in finding.samples])
+
+
+def pull_by_pull(clip: ClipResult) -> list[dict]:
+    """Every arm pull in the clip, with the picture and measurements that belong to it."""
+    sides, out, before = ("left", "right"), [], {}
+    for frame, arm in clip.strokes:
+        since, before[arm] = before.get(arm, -1), frame
+        own = [(f, s) for f in clip.findings for s in f.samples
+               if s.side == sides[arm] and since < s.frame <= frame and f.rule.key != "knee_bend"]
+        shown = next((s.frame for f, s in own if f.rule.key in ("crossover", "elbow_pull")), frame)
+        out.append(dict(frame=shown, when=clock(clip, frame), side=sides[arm], values=[
+            dict(name=f.rule.name, value=show(f, s.value), out=f.rule.error(s.value) > 0) for f, s in own]))
+    pictures = render.stills(clip, {n: (p["frame"], ()) for n, p in enumerate(out)})
+    for n, p in enumerate(out):
+        p["picture"] = _picture(pictures.get(n))
+    return out
 
 
 def write(clips: list[ClipResult], reference: ClipResult | None, folder: Path,
@@ -57,7 +108,7 @@ def write(clips: list[ClipResult], reference: ClipResult | None, folder: Path,
         bad = [s for s in f.samples if f.rule.error(s.value) > 0]
         same_view = reference is not None and clip.view == reference.view
         cards.append(dict(
-            problem=f.rule.low if low else f.rule.high, fix=f.rule.fix_low if low else f.rule.fix_high,
+            problem=headline(f), fix=f.rule.fix_low if low else f.rule.fix_high,
             why=f.rule.why, name=f.rule.name, error=round(f.error), tone=tone(f.error),
             value=show(f, f.value), target=target(f), reference=f.reference is not None and show(f, f.reference),
             outside=len(bad), count=len(f.samples), confidence=f.confidence, view=clip.view,
@@ -69,12 +120,18 @@ def write(clips: list[ClipResult], reference: ClipResult | None, folder: Path,
 
     pages = []
     for n, clip in enumerate(clips):
-        name = None
+        name = source = None
         if make_video and len(clip.track.index):
             name = f"annotated_{clip.view}{'' if n == [c.view for c in clips].index(clip.view) else n}.mp4"
             render.annotate(clip, folder / name)
+            data = (folder / name).read_bytes()
+            # Inside the page, so the report still plays when it is moved or sent on its own.
+            source = f"data:video/mp4;base64,{_picture(data)}" if len(data) < EMBED_LIMIT else name
         pages.append(dict(
-            view=clip.view, video=name, pulls=len(clip.strokes), coverage=f"{clip.track.coverage:.0%}",
+            view=clip.view, video=source, pulls=len(clip.strokes),
+            begin=clock(clip, 0) if len(clip.track.index) else "", end=clock(clip, -1) if len(clip.track.index) else "",
+            timelines=[timeline(clip, f) for f in clip.findings] if clip.scored else [],
+            strokes=pull_by_pull(clip) if clip.scored else [], coverage=f"{clip.track.coverage:.0%}",
             rows=[dict(name=f.rule.name, value=show(f, f.value), left=show(f, f.side_value("left")),
                        right=show(f, f.side_value("right")), target=target(f),
                        reference=f.reference is not None and show(f, f.reference),

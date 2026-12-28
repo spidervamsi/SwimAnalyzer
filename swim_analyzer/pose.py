@@ -17,7 +17,8 @@ BONES = [(5, 7), (7, 9), (6, 8), (8, 10), (5, 6), (5, 11), (6, 12), (11, 12),
          (11, 13), (13, 15), (12, 14), (14, 16)]
 
 MODELS = {"fast": "yolo11n-pose.pt", "balanced": "yolo11m-pose.pt", "best": "yolo11x-pose.pt"}
-CACHE_VERSION = 1
+CACHE_VERSION = 2
+DETECT_SIZE = 1280  # the model works at 640, so larger pictures only cost time
 
 
 @dataclass
@@ -72,6 +73,9 @@ class Detector:
     def __call__(self, image: np.ndarray, turns: int):
         """People in `image`, looked for after turning it. Pose models are trained on upright
         people, so a horizontal swimmer is found far more reliably with the head turned up."""
+        scale = min(1.0, DETECT_SIZE / max(image.shape[:2]))
+        if scale < 1:
+            image = cv2.resize(image, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
         h, w = image.shape[:2]
         turned = np.ascontiguousarray(np.rot90(enhance(image), turns))
         result = self.model(turned, verbose=False, imgsz=640, conf=0.15, device=self.device)[0]
@@ -83,8 +87,8 @@ class Detector:
             result.keypoints.xy.cpu().numpy(), result.keypoints.conf.cpu().numpy(),
         ):
             corners = unrotate(box.reshape(2, 2), turns, w, h)
-            people.append((float(score), np.r_[corners.min(0), corners.max(0)],
-                           np.c_[unrotate(xy, turns, w, h), conf]))
+            people.append((float(score), np.r_[corners.min(0), corners.max(0)] / scale,
+                           np.c_[unrotate(xy, turns, w, h) / scale, conf]))
         return people
 
 
@@ -117,7 +121,7 @@ def track(path: Path, start=0.0, end=None, speed=1.0, quality="balanced",
     fps, count, width, height = video.probe(path)
     stride = max(1, round(fps / speed / video.TARGET_FPS))
     key = hashlib.sha1(repr((CACHE_VERSION, path.name, path.stat().st_size, path.stat().st_mtime_ns,
-                             start, end, speed, quality)).encode()).hexdigest()[:16]
+                             float(start), end and float(end), float(speed), quality)).encode()).hexdigest()[:16]
     saved = cache / f"{key}.npz" if cache else None
     if saved and saved.exists():
         data = np.load(saved)
